@@ -1421,7 +1421,8 @@ class GuideReq(BaseModel):
 @app.post("/guide")
 async def guide(req: GuideReq):
     q = (req.q or "").strip()[:300]
-    cat = [e for e in req.catalog[:60] if e.id and e.t][:60]
+    # 목록은 120개까지(front lib/guide.ts — 지금 기기마다 75개 남짓). 60개로 잘랐을 때 뒤쪽 항목(코디 룩북 · 칭호 등)이 모델에 가지 않았다
+    cat = [e for e in req.catalog[:120] if e.id and e.t][:120]
     ids_ok = {e.id[:40] for e in cat}
     if not q or not cat:
         return {"kind": "none", "ids": [], "reply": ""}
