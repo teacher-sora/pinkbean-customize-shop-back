@@ -1428,11 +1428,23 @@ async def guide(req: GuideReq):
         return {"kind": "none", "ids": [], "reply": ""}
     lines = "\n".join(f"- {e.id[:40]}: {e.t[:400]}" for e in cat)
     msgs = [{"role": "system", "content": GUIDE_SYSTEM + (GUIDE_CHECK if req.mode == "check" else "") + "\n\n기능 목록:\n" + lines}]
-    # 앞의 대화(짧게) — "그건 어디 있어요?" 같은 이어지는 질문을 알아듣게
+    # 앞의 대화(짧게) — "그건 어디 있어요?" 같은 이어지는 질문을 알아듣게.
+    # 안내 쪽 말은 front 가 보낸 글(고른 기능 이름 · 인사 답)을 **모델이 내야 하는 JSON 꼴로** 바꿔 넣는다 — 글 그대로 두었더니 모델이 그 꼴을 따라
+    # "세트 보기" 같은 문자열 하나만 답해 500 이 났다(대화가 둘 이상 이어지면 늘). 기능 이름은 목록(e.t 의 ':' 앞)에서 id 로 바꾼다
+    by_title = {e.t.split(":", 1)[0].strip(): e.id[:40] for e in cat}
     for h in req.history[-6:]:
         t = (h.t or "").strip()[:300]
-        if t:
-            msgs.append({"role": "assistant" if h.r == "a" else "user", "content": t})
+        if not t:
+            continue
+        if h.r == "a":
+            hit = [by_title[x.strip()] for x in t.split(",") if x.strip() in by_title]
+            a = ({"kind": "feature", "ids": hit[:2], "type": "", "reply": ""} if hit
+                 else {"kind": "none", "ids": [], "type": "bug", "reply": ""} if t == "오류 신고"
+                 else {"kind": "none", "ids": [], "type": "idea", "reply": ""} if t == "목록에 없는 기능"
+                 else {"kind": "chat", "ids": [], "type": "", "reply": t})
+            msgs.append({"role": "assistant", "content": json.dumps(a, ensure_ascii=False)})
+        else:
+            msgs.append({"role": "user", "content": t})
     msgs.append({"role": "user", "content": q})
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -1451,6 +1463,11 @@ async def guide(req: GuideReq):
         d = json.loads(m.group(0) if m else content)
     except Exception:
         d = {}
+    # 객체가 아닌 답(문자열 하나 · 목록)에도 죽지 않는다 — 기능 이름이나 id 하나면 그 기능으로 읽고, 아니면 빈 답
+    if not isinstance(d, dict):
+        name = d.strip() if isinstance(d, str) else ""
+        hit = by_title.get(name) or (name if name in ids_ok else None)
+        d = {"kind": "feature", "ids": [hit]} if hit else {}
     ids = [i for i in (d.get("ids") or []) if isinstance(i, str) and i in ids_ok][:2]
     # 모델이 kind 자리에 기능 id 를 적는 일이 있다({"kind": "image", "ids": ["image"]}) — 맞는 id 를 골랐으면 기능 답으로 본다
     # 갈래(bug · idea · other)를 kind 자리에 적는 일도 있다({"kind": "other", "type": ""}) — 없는 기능 답으로 보고 그 갈래를 쓴다
