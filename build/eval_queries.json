@@ -398,6 +398,18 @@
    "top": 20
   },
   {
+   "q": "헤드셋",
+   "slot": null,
+   "expect_slot": "cap",
+   "top": 20
+  },
+  {
+   "q": "헤드셋 여자",
+   "slot": null,
+   "expect_slot": "cap",
+   "top": 20
+  },
+  {
    "q": "마스크",
    "slot": "faceAcc",
    "expect": [
