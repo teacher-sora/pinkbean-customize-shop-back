@@ -155,11 +155,30 @@ _VOCAB_CACHE = {}
 _EMPTY = frozenset()
 # 낱말(어절) → 그 낱말이 캡션에 쓰인 부위들.
 TOKEN_SLOTS = {}
+# 낱말 → {부위: 그 낱말이 캡션에 있는 아이템 수}. 정제가 짐작한 부위를 낱말로 확인할 때 쓴다.
+TOKEN_SLOT_N = {}
 for _i, _it in enumerate(ITEMS):
     if WORD_NGRAMS[_i]:
         for _x in WORD_NGRAMS[_i]:
             if " " not in _x:
                 TOKEN_SLOTS.setdefault(_x, set()).add(_it.get("slot"))
+                _n = TOKEN_SLOT_N.setdefault(_x, {})
+                _n[_it.get("slot")] = _n.get(_it.get("slot"), 0) + 1
+
+
+def check_guess_slot(q: str, guess):
+    """정제가 짐작한 부위가 질의 낱말과 맞는지 본다. 질의의 캡션 낱말(두 글자 이상) 중 그 부위 캡션에 없는 것이 있으면,
+    낱말이 모두 쓰인 부위 중 아이템이 가장 많은 부위로 바꾼다. 낱말이 그 부위에 하나도 없는데 모두 쓰인 부위도 없으면 부위를 정하지 않는다.
+    왜: 정제 모델이 "헤드셋" 을 눈장식으로, "헤드셋 여자" 를 헤어로, "고양이 헤드셋" 을 얼굴장식으로 짐작해 결과가 그 부위에 갇혔다."""
+    if not guess:
+        return guess
+    toks = [t for t in detect_gender(q)[1].split() if len(t) >= 2 and t in TOKEN_SLOTS]
+    if not toks or all(guess in TOKEN_SLOTS[t] for t in toks):
+        return guess
+    common = set.intersection(*(TOKEN_SLOTS[t] for t in toks)) & set(SLOT_ROWS)
+    if not common:
+        return guess if any(guess in TOKEN_SLOTS[t] for t in toks) else None
+    return max(common, key=lambda s_: min(TOKEN_SLOT_N[t].get(s_, 0) for t in toks))
 
 
 def vocab_for(slot) -> dict:
@@ -949,6 +968,7 @@ async def search(req: SearchReq):
     ref = await refine_query(q)
     if ref:
         words, ref_slot, allowed_g = ref
+        ref_slot = check_guess_slot(q, ref_slot)
     else:
         ref_slot = None
         allowed_g, _cq = detect_gender(q)  # 폴백: 성별 토큰만 제거
